@@ -53,7 +53,7 @@ class AgentRegistry:
                 "输出格式：用 JSON 数组，每个元素包含 task、role、description 三个字段。"
             ),
             allowed_tools=["read_file", "grep", "glob"],  # 只能读，不能改
-            max_rounds=5,
+            max_rounds=15,
         ))
 
         # 编码者：负责写代码
@@ -83,7 +83,7 @@ class AgentRegistry:
                 "3. 如果发现 bug，详细描述复现步骤"
             ),
             allowed_tools=["bash", "read_file", "write_file", "edit_file", "grep", "glob"],
-            max_rounds=10,
+            max_rounds=15,
         ))
 
         # 审查者：负责 review

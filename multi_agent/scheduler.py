@@ -4,6 +4,7 @@
 """
 
 import time
+import threading
 from typing import List, Optional, Dict
 from dataclasses import dataclass, field
 
@@ -11,6 +12,8 @@ from .registry import AgentRegistry, AgentInstance, AgentRole
 from .decomposer import TaskDecomposer, TaskPlan, SubTask
 from .executor import AgentExecutor
 from multi_agent.memory import SharedMemory
+from concurrent.futures import ThreadPoolExecutor, as_completed
+
 
 @dataclass
 class ExecutionLog:
@@ -38,6 +41,7 @@ class MultiAgentScheduler:
         self.decomposer = decomposer
         self.logs: List[ExecutionLog] = []
         self.executor = AgentExecutor()
+        self._lock = threading.Lock()
 
     def execute(self, user_request: str) -> str:
         """
@@ -85,9 +89,27 @@ class MultiAgentScheduler:
                 print("\n没有可执行的任务，退出。")
                 break
 
-            # 执行当前可执行的任务
-            for task in ready_tasks:
-                self._execute_task(task, plan, memory)
+            # # 执行当前可执行的任务
+            # for task in ready_tasks:
+            #     self._execute_task(task, plan, memory)
+            
+            # 并行执行当前可执行的任务
+            if len(ready_tasks) == 1:
+                self._execute_task(ready_tasks[0], plan, memory)
+            else:
+                task_names = ", ".join(t.task_id for t in ready_tasks)
+                print(f"\n� 并行执行 {len(ready_tasks)} 个任务: {task_names}\n")
+                with ThreadPoolExecutor(max_workers=len(ready_tasks)) as pool:
+                    futures = {
+                        pool.submit(self._execute_task, task, plan, memory): task
+                        for task in ready_tasks
+                    }
+                    for future in as_completed(futures):
+                        task = futures[future]
+                        try:
+                            future.result()
+                        except Exception as e:
+                            print(f"   任务 {task.task_id} 异常: {e}")
 
         # 第三步：汇总结果
         self._last_plan = plan
@@ -123,7 +145,8 @@ class MultiAgentScheduler:
             result = self.executor.execute_task(task, role, context, plan)
 
             # 将结果写入共享记忆
-            memory.store(task.task_id, task.role, task.description, result)
+            with self._lock:
+                memory.store(task.task_id, task.role, task.description, result)
 
             task.result = result
             task.status = "completed"
@@ -137,7 +160,9 @@ class MultiAgentScheduler:
             log.output = str(e)
 
         log.end_time = time.time()
-        self.logs.append(log)
+        
+        with self._lock:
+            self.logs.append(log)
 
         print(f"  状态: {task.status} | 耗时: {log.duration}s")
         print(f"  结果摘要: {task.result[:100]}...")
