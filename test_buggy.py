@@ -348,13 +348,13 @@ class TestCalculateAverageSpecialFloats:
         assert result == float('-inf')
 
     def test_inf_neg_inf_mixed(self):
-        """inf + (-inf) 在 math.fsum 中会引发 ValueError。
+        """inf + (-inf) 在数学上未定义，应返回 NaN。
         
-        这是 math.fsum 的已知限制：它用于高精度有限数求和，
-        当遇到 inf 和 -inf 同时出现时会抛出 ValueError。
+        math.fsum 遇到 inf + (-inf) 时会抛出 ValueError，
+        函数内部已处理该异常，回退到 sum() 返回 NaN。
         """
-        with pytest.raises(ValueError, match="-inf \\+ inf in fsum"):
-            calculate_average([float('inf'), float('-inf')])
+        result = calculate_average([float('inf'), float('-inf')])
+        assert math.isnan(result)
 
     def test_nan_in_list(self):
         """NaN 是合法的 float，calculate_average 应传播 NaN。"""
@@ -563,11 +563,16 @@ class TestExtendedIntegration:
     """更复杂的综合场景测试。"""
 
     def test_inf_and_finite_mixed(self):
-        """无穷大与有限数混合的列表。"""
+        """无穷大与有限数混合的列表。
+        
+        当列表中同时存在 inf 和 -inf 时，inf + (-inf) 在数学上未定义，
+        因此平均值应为 NaN。最大值仍为 inf。
+        """
         nums = [1, 2, float('inf'), 3, float('-inf')]
         assert find_max(nums) == float('inf')
         result = calculate_average(nums)
-        assert result == float('inf')  # 因为有 inf 存在
+        # inf + (-inf) = NaN，因此平均值应为 NaN
+        assert math.isnan(result)
 
     def test_large_random_data(self):
         """大量随机数据测试，确保没有隐藏 bug。"""
@@ -610,3 +615,301 @@ class TestExtendedIntegration:
         assert isinstance(find_max([1, 2, 3]), int)
         assert isinstance(find_max([1.0, 2.0, 3.0]), float)
         assert isinstance(find_max([1, 2.0, 3]), float)
+
+
+# ============================================================
+# 极端边界测试：calculate_average 和 find_max 的更多边界输入
+# ============================================================
+
+class TestCalculateAverageExtremeBoundaries:
+    """测试 calculate_average 的极端边界情况。"""
+
+    def test_all_negative_floats(self):
+        """全部为负浮点数。"""
+        result = calculate_average([-1.5, -2.5, -3.5])
+        assert abs(result - (-2.5)) < 1e-10
+
+    def test_duplicate_values(self):
+        """所有值相同。"""
+        result = calculate_average([7, 7, 7, 7])
+        assert result == 7.0
+
+    def test_very_small_numbers(self):
+        """极小的正数（接近 0）。"""
+        result = calculate_average([1e-310, 2e-310])
+        assert result > 0
+
+    def test_very_large_numbers(self):
+        """极大的正数。"""
+        result = calculate_average([1e308, 1e308])
+        assert result == float('inf') or abs(result - 1e308) < 1e300
+
+    def test_mixed_large_numbers_cancelling(self):
+        """正负大数相消。"""
+        result = calculate_average([1e200, -1e200, 0])
+        assert abs(result) < 1e-10
+
+    def test_single_nan(self):
+        """列表中只含一个 NaN。"""
+        result = calculate_average([float('nan')])
+        assert math.isnan(result)
+
+    def test_two_infs(self):
+        """两个正无穷。"""
+        result = calculate_average([float('inf'), float('inf')])
+        assert result == float('inf')
+
+    def test_two_neg_infs(self):
+        """两个负无穷。"""
+        result = calculate_average([float('-inf'), float('-inf')])
+        assert result == float('-inf')
+
+    def test_mixed_inf_pairs(self):
+        """多个正负无穷混合，导致 inf + (-inf) = NaN。"""
+        result = calculate_average([float('inf'), float('inf'), float('-inf')])
+        assert math.isnan(result)
+
+    def test_mixed_nan_inf(self):
+        """NaN 与 inf 混合。"""
+        result = calculate_average([float('nan'), float('inf')])
+        assert math.isnan(result)
+
+    def test_alternating_signs_large(self):
+        """正负交替的大数。"""
+        result = calculate_average([1e100, -1e100, 2e100, -2e100, 5])
+        assert abs(result - 1.0) < 1e-10  # 只有 5 是非零项，平均为 5/5=1
+
+    def test_int_and_float_mixed_average(self):
+        """int 和 float 混合计算平均值，结果应为 float。"""
+        result = calculate_average([1, 2, 3])
+        assert isinstance(result, float)
+        assert result == 2.0
+
+    def test_subnormal_numbers(self):
+        """非规格化浮点数（极小的正数）。"""
+        result = calculate_average([1e-320, 1e-320])
+        assert result > 0
+
+    def test_negative_zero_preserved(self):
+        """-0.0 参与计算。"""
+        result = calculate_average([-0.0, 0.0, 0.0])
+        assert result == 0.0
+
+    def test_all_negative_ints_large(self):
+        """全部为负整数，较大的绝对值。"""
+        result = calculate_average([-1000000, -2000000, -3000000])
+        assert result == -2000000.0
+
+
+class TestFindMaxExtremeBoundaries:
+    """测试 find_max 的极端边界情况。"""
+
+    def test_all_negative_floats(self):
+        """全部为负浮点数。"""
+        assert find_max([-1.5, -2.5, -0.5]) == -0.5
+
+    def test_mixed_int_float_max_is_float(self):
+        """混合 int/float，最大值是 float。"""
+        result = find_max([1, 2, 3.5])
+        assert result == 3.5
+        assert isinstance(result, float)
+
+    def test_mixed_int_float_max_is_int_with_floats_present(self):
+        """混合 int/float，最大值是 int，但列表中有 float，应返回 float 类型。"""
+        result = find_max([1.5, 2, 3])
+        assert result == 3.0
+        assert isinstance(result, float)
+
+    def test_all_same_negative_floats(self):
+        """全部相同负浮点数。"""
+        assert find_max([-7.5, -7.5, -7.5]) == -7.5
+
+    def test_single_negative_float(self):
+        """单个负浮点数。"""
+        assert find_max([-42.5]) == -42.5
+
+    def test_single_large_int(self):
+        """单个大整数。"""
+        assert find_max([999999999999999]) == 999999999999999
+
+    def test_very_small_float(self):
+        """极小的浮点数。"""
+        result = find_max([1e-310, -1e-310])
+        assert result == 1e-310
+
+    def test_very_large_float(self):
+        """极大的浮点数。"""
+        result = find_max([1e308, -1e308])
+        assert result == 1e308
+
+    def test_inf_only_list(self):
+        """列表只含 inf。"""
+        assert find_max([float('inf'), float('inf')]) == float('inf')
+
+    def test_neg_inf_only_list(self):
+        """列表只含 -inf。"""
+        assert find_max([float('-inf'), float('-inf')]) == float('-inf')
+
+    def test_inf_and_neg_inf(self):
+        """inf 和 -inf 同时存在，inf 应为最大值。"""
+        assert find_max([float('-inf'), float('inf')]) == float('inf')
+        assert find_max([float('inf'), float('-inf')]) == float('inf')
+
+    def test_max_is_first_element_float(self):
+        """最大值在开头（浮点数）。"""
+        assert find_max([100.5, 10, 20, 30]) == 100.5
+
+    def test_max_is_last_element_float(self):
+        """最大值在末尾（浮点数）。"""
+        assert find_max([10, 20, 30, 100.5]) == 100.5
+
+    def test_duplicate_max_values(self):
+        """重复的最大值。"""
+        assert find_max([5, 5, 5]) == 5
+        assert find_max([5.0, 5, 5.0]) == 5.0
+
+    def test_negative_zero_and_zero(self):
+        """-0.0 和 0.0 的边界情况。"""
+        result1 = find_max([-0.0, 0.0])
+        result2 = find_max([0.0, -0.0])
+        # 两者在数值上相等
+        assert result1 == 0.0
+        assert result2 == 0.0
+
+    def test_mixed_types_pure_ints(self):
+        """纯 int 列表应返回 int 类型。"""
+        assert isinstance(find_max([1, 2, 3, 4, 5]), int)
+
+    def test_mixed_types_with_float(self):
+        """含 float 的列表应返回 float 类型。"""
+        assert isinstance(find_max([1, 2, 3.0, 4]), float)
+        assert isinstance(find_max([1.0, 2, 3, 4]), float)
+        assert isinstance(find_max([1, 2, 3, 4.0]), float)
+
+    def test_nan_and_all_negative(self):
+        """NaN 与全负数混合。"""
+        assert find_max([float('nan'), -10, -5, -1]) == -1
+
+    def test_all_nan_return_first(self):
+        """全部为 NaN，应返回列表中的第一个 NaN 元素。"""
+        nan1 = float('nan')
+        nan2 = float('nan')
+        nans = [nan1, nan2]
+        result = find_max(nans)
+        assert math.isnan(result)
+        assert result is nan1  # 应返回第一个 NaN
+
+    def test_single_negative_int(self):
+        """单个负整数。"""
+        assert find_max([-42]) == -42
+        assert isinstance(find_max([-42]), int)
+
+    def test_max_is_float_in_mixed_list(self):
+        """混合列表，最大值为 float。"""
+        assert find_max([10, 20, 30.5, 40]) == 40
+        # 实际上 40 > 30.5，所以最大值是 40 (int)，但由于有 float 元素，返回 40.0
+        result = find_max([10, 20, 30.5, 40])
+        assert result == 40.0
+        assert isinstance(result, float)
+
+    def test_only_one_valid_among_nan(self):
+        """多个 NaN 中只有一个有效值。"""
+        assert find_max([float('nan'), float('nan'), -100, float('nan')]) == -100
+
+    def test_nan_at_start_with_float_max(self):
+        """以 NaN 开头，最大值为浮点数。"""
+        result = find_max([float('nan'), 10.5, 5.5])
+        assert result == 10.5
+
+
+# ============================================================
+# 更多异常输入测试
+# ============================================================
+
+class TestMoreExceptions:
+    """测试更多异常输入场景。"""
+
+    def test_calculate_average_with_zero_length_after_validation(self):
+        """正常情况下空列表已在前面测试，这里验证行为一致。"""
+        assert calculate_average([]) is None
+
+    def test_find_max_with_none_directly(self):
+        """直接传入 None（不是列表元素）。"""
+        with pytest.raises(TypeError):
+            find_max(None)  # type: ignore
+
+    def test_calculate_average_with_none_directly(self):
+        """直接传入 None（不是列表元素）。"""
+        with pytest.raises(TypeError):
+            calculate_average(None)  # type: ignore
+
+    def test_calculate_average_with_string_directly(self):
+        """直接传入字符串。"""
+        with pytest.raises(TypeError):
+            calculate_average("hello")  # type: ignore
+
+    def test_find_max_with_string_directly(self):
+        """直接传入字符串。"""
+        with pytest.raises(TypeError):
+            find_max("hello")  # type: ignore
+
+    def test_find_max_with_float_nan_as_only_valid(self):
+        """所有元素除 NaN 外无有效值，但列表非空。"""
+        result = find_max([float('nan'), float('nan')])
+        assert math.isnan(result)
+
+
+# ============================================================
+# 综合回归测试：确保所有修复没有引入新问题
+# ============================================================
+
+class TestRegressionBoundaries:
+    """综合回归测试，确保边界没有回归问题。"""
+
+    def test_inf_neg_inf_and_nan_combined_avg(self):
+        """inf、-inf 和 NaN 三者混合。"""
+        result = calculate_average([float('inf'), float('-inf'), float('nan')])
+        assert math.isnan(result)
+
+    def test_inf_neg_inf_and_nan_combined_max(self):
+        """inf、-inf 和 NaN 三者混合的最大值。"""
+        assert find_max([float('inf'), float('-inf'), float('nan')]) == float('inf')
+
+    def test_float_type_preserved_with_nan(self):
+        """含 NaN 的 float 列表，find_max 返回 float 类型。"""
+        result = find_max([float('nan'), 3.0, 5.0])
+        assert isinstance(result, float)
+
+    def test_int_type_preserved_no_nan(self):
+        """不含 NaN 的纯 int 列表，find_max 返回 int 类型。"""
+        result = find_max([1, 2, 3])
+        assert isinstance(result, int)
+
+    def test_average_of_precise_fractions(self):
+        """精确分数的平均值。"""
+        # 1/3 + 1/3 + 1/3 = 1, 平均 = 1/3
+        nums = [1/3, 1/3, 1/3]
+        result = calculate_average(nums)
+        assert abs(result - 1/3) < 1e-16
+
+    def test_find_max_with_subclass_int(self):
+        """int 子类作为输入。"""
+        class MyInt(int):
+            pass
+        result = find_max([MyInt(1), MyInt(5), MyInt(3)])
+        assert result == 5
+        # 类型可能是 MyInt 或 int，只要能比较相等即可
+
+    def test_alternating_inf_and_finite(self):
+        """正负无穷与有限数交替出现。"""
+        nums = [float('inf'), 1, float('-inf'), 2, float('inf'), 3]
+        assert find_max(nums) == float('inf')
+
+    def test_very_large_list_negative(self):
+        """大量负数组成的列表。"""
+        nums = [-i for i in range(1, 10001)]
+        assert find_max(nums) == -1
+        # 平均值应为 -(10001)/2 ≈ -5000.5
+        result = calculate_average(nums)
+        expected = -5000.5
+        assert abs(result - expected) < 1e-6

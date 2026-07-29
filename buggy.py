@@ -25,6 +25,10 @@ def calculate_average(numbers: List[Number]) -> Optional[float]:
     对传入的数字列表计算算术平均值。如果列表为空，返回 None，
     因为空列表的平均值在数学上是未定义的。
 
+    当列表中同时包含 float('inf') 和 float('-inf') 时，math.fsum 会
+    抛出 ValueError。此时回退使用内置 sum() 函数计算，它能够正确处理
+    该情况并返回 NaN（因为 inf + (-inf) 在数学上未定义）。
+
     Args:
         numbers: 包含数字（int 或 float）的列表。
 
@@ -46,7 +50,15 @@ def calculate_average(numbers: List[Number]) -> Optional[float]:
                 f"期望 int 或 float"
             )
         numbers_float.append(float(num))
-    return math.fsum(numbers_float) / len(numbers)
+
+    try:
+        total = math.fsum(numbers_float)
+    except ValueError:
+        # math.fsum 在遇到 inf + (-inf) 时会抛出 ValueError，
+        # 此时回退到内置 sum() 函数，它返回 NaN 表示未定义的数学结果
+        total = sum(numbers_float)
+
+    return total / len(numbers)
 
 
 def _is_nan(value: Number) -> bool:
@@ -85,6 +97,9 @@ def find_max(numbers: List[Number]) -> Optional[Number]:
     注意：float('nan') 会被跳过，因为 NaN 与任何数值的比较结果都为 False，
     无法作为有效的最大值候选。
 
+    如果输入列表中包含 float 类型的元素，返回的最大值将转换为 float，
+    以确保类型一致性（避免混合 int/float 输入时返回 int 类型）。
+
     Args:
         numbers: 包含数字（int 或 float）的列表。
 
@@ -98,9 +113,14 @@ def find_max(numbers: List[Number]) -> Optional[Number]:
         return None
 
     max_val: Optional[Number] = None
+    has_float: bool = False  # 标记列表中是否包含 float 类型元素
 
     for i, num in enumerate(numbers):
         _validate_element(num, i)
+
+        # 记录是否遇到 float 类型（用于最后类型转换）
+        if isinstance(num, float):
+            has_float = True
 
         # 跳过 NaN，因为 NaN 与任何值的比较结果都为 False
         if _is_nan(num):
@@ -113,5 +133,9 @@ def find_max(numbers: List[Number]) -> Optional[Number]:
     # 如果所有元素都是 NaN，返回第一个 NaN
     if max_val is None:
         return numbers[0]
+
+    # 如果列表中有 float 类型元素，将结果转换为 float 以保证类型一致性
+    if has_float and isinstance(max_val, int):
+        return float(max_val)
 
     return max_val
